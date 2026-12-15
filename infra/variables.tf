@@ -29,7 +29,7 @@ variable "quantidade_de_nos" {
 }
 
 variable "cidr_da_vpc" {
-  description = "Faixa de enderecos da VPC, dividida em uma sub-rede publica por zona"
+  description = "Faixa de enderecos da VPC, dividida em uma sub-rede publica e uma privada por zona"
   type        = string
   default     = "10.0.0.0/16"
 }
