@@ -1,5 +1,259 @@
 # oficina-mecanica-infra-kubernetes
 
-Infraestrutura da oficina mecânica na AWS: rede, cluster Kubernetes (EKS) e balanceador, provisionados por Terraform e publicados pelo GitHub Actions.
+Infraestrutura da oficina mecânica na AWS: a rede, o cluster Kubernetes gerenciado (Amazon EKS) onde a aplicação roda e o balanceador interno que recebe o tráfego do API Gateway, provisionados por Terraform e publicados pelo GitHub Actions.
 
-Faz parte da solução descrita em [oficina-mecanica-api](https://github.com/paulo-juchimiuk/oficina-mecanica-api).
+É um dos quatro repositórios da solução (ADR-030):
+
+| Repositório | O que contém |
+|---|---|
+| [`oficina-mecanica-api`](https://github.com/paulo-juchimiuk/oficina-mecanica-api) | a aplicação, os manifestos do Kubernetes, os RFCs e os ADRs |
+| **`oficina-mecanica-infra-kubernetes`** | **este: rede, cluster EKS e balanceador interno** |
+| [`oficina-mecanica-infra-banco`](https://github.com/paulo-juchimiuk/oficina-mecanica-infra-banco) | o banco de dados gerenciado (Amazon RDS for PostgreSQL) |
+| [`oficina-mecanica-autenticacao`](https://github.com/paulo-juchimiuk/oficina-mecanica-autenticacao) | a função de autenticação por CPF e o API Gateway |
+
+As decisões que este repositório materializa estão no [`docs/decisoes.md`](https://github.com/paulo-juchimiuk/oficina-mecanica-api/blob/main/docs/decisoes.md) da aplicação: ADR-030 (os quatro repositórios e o contrato entre eles), ADR-031 (o cluster e o banco), ADR-032 (a pipeline), ADR-036 (a borda) e ADR-037 (branches e ambientes).
+
+## Tecnologias
+
+| Tecnologia | Versão | Para quê |
+|---|---|---|
+| Terraform | 1.16.1 (piso 1.16 em `required_version`) | o provisionamento |
+| Provider `hashicorp/aws` | 6.72.0 | rede, IAM, EKS, balanceador, segredo e parâmetros |
+| Provider `hashicorp/kubernetes` | 3.5.0 | o namespace da aplicação dentro do cluster |
+| Providers `hashicorp/random` e `hashicorp/time` | 3.9.1 e 0.14.2 | o segredo gerado e a espera pela permissão no cluster |
+| Amazon EKS | Kubernetes 1.35, suporte padrão | o cluster |
+| Amazon EC2 | 2 nós `t3.medium`, Amazon Linux 2023 | os nós do cluster |
+| Elastic Load Balancing | Application Load Balancer interno | a entrada do tráfego do API Gateway |
+| AWS Secrets Manager e SSM Parameter Store | | o segredo do JWT de funcionário e o contrato com os outros repositórios |
+| Amazon S3 | | o estado do Terraform, com a trava do próprio backend |
+| GitHub Actions | runner `ubuntu-24.04` | a conferência, a publicação e os botões de `apply` e `destroy` |
+
+**Dockerfile não se aplica:** o repositório só declara infraestrutura e não tem processo próprio a empacotar.
+
+## O que é criado
+
+São 43 recursos, um assunto por arquivo, em [`infra/`](infra/):
+
+| Arquivo | Recursos | O que é |
+|---|---|---|
+| `rede.tf` | VPC, 2 sub-redes públicas, 2 sub-redes privadas, internet gateway, route table, 2 associações | A VPC `10.0.0.0/16` com resolução de nomes; uma sub-rede pública em cada uma de duas zonas, para os nós e o balanceador, com rota de saída para a internet; e uma sub-rede privada em cada zona, sem rota para fora da VPC, onde o banco fica |
+| `iam.tf` | 2 roles, 4 anexações de política | As identidades que o cluster e os nós assumem na AWS, só com políticas gerenciadas pela própria AWS |
+| `eks.tf` | o cluster | O EKS `oficina`, Kubernetes 1.35 em suporte padrão, com acesso concedido por access entry |
+| `nos.tf` | o node group | Dois nós `t3.medium`, em número fixo, com disco de 20 GiB |
+| `acesso.tf` | 2 access entries, 2 associações, 1 espera | Quem administra o cluster: o usuário de quem aplica e a role da pipeline, com `AmazonEKSClusterAdminPolicy`; e a espera para essa permissão valer dentro do cluster |
+| `complementos.tf` | `metrics-server` | O coletor de CPU e memória que o HPA da aplicação consulta, como complemento do EKS |
+| `namespace.tf` | namespace `oficina` | O namespace onde a aplicação é publicada |
+| `balanceador.tf` | security group, 2 regras, balanceador, target group, listener, ligação ao Auto Scaling Group | O Application Load Balancer interno, que encaminha para a porta `30080` dos nós, e a regra que abre essa porta só para ele (ADR-036) |
+| `segredos.tf` | senha gerada, segredo, versão do segredo | O segredo de assinatura do JWT de funcionário, `oficina/aplicacao/jwt-segredo`, gerado na nuvem |
+| `contrato.tf` | 9 parâmetros do SSM | O que este repositório oferece aos outros três (tabela em "O contrato") |
+
+As variáveis estão em `variables.tf`, todas com `description` e `type`, e com valor padrão as que têm um valor razoável para qualquer conta; os dois ARNs não têm, porque são da conta de quem aplica. O `terraform.tfvars.example` traz os dois. Os providers são fixados em versão exata, e o `.terraform.lock.hcl` versionado traz as somas de Linux, nas arquiteturas Intel e ARM, de macOS Intel e ARM e de Windows.
+
+## O contrato com os outros repositórios
+
+Os outros repositórios leem o que este cria por parâmetros do SSM, com o prefixo `/oficina/`, e nunca pelo estado do Terraform (ADR-030):
+
+| Parâmetro | Valor | Lido por |
+|---|---|---|
+| `/oficina/rede/vpc-id` | o ID da VPC | banco, autenticação |
+| `/oficina/rede/sub-redes` | as duas sub-redes públicas, separadas por vírgula | autenticação |
+| `/oficina/rede/sub-redes-privadas` | as duas sub-redes privadas | banco, autenticação |
+| `/oficina/rede/sg-dos-nos` | o security group dos nós | banco |
+| `/oficina/cluster/nome` | o nome do cluster | aplicação |
+| `/oficina/balanceador/listener-arn`, `/oficina/balanceador/sg`, `/oficina/balanceador/target-group-arn` | o listener, o security group e o target group do balanceador | autenticação |
+| `/oficina/aplicacao/segredo-jwt-arn` | o ARN do segredo do JWT de funcionário | aplicação |
+
+## A ordem com os outros repositórios
+
+Este é o primeiro a subir e o último a descer, porque os outros leem o contrato dele (ADR-032):
+
+1. **este repositório**, `apply`;
+2. [`oficina-mecanica-infra-banco`](https://github.com/paulo-juchimiuk/oficina-mecanica-infra-banco), `apply`;
+3. [`oficina-mecanica-autenticacao`](https://github.com/paulo-juchimiuk/oficina-mecanica-autenticacao), `apply`;
+4. [`oficina-mecanica-api`](https://github.com/paulo-juchimiuk/oficina-mecanica-api), a publicação da aplicação.
+
+Para derrubar, a ordem inversa: autenticação, banco e, por último, este.
+
+## Pré-requisitos
+
+| Ferramenta | Versão | Por quê |
+|---|---|---|
+| Conta AWS | com permissão de administrador para quem aplica | o Terraform cria rede, IAM, EKS e instâncias |
+| `aws` CLI | 2.x, testado com 2.37.9 | é a credencial do Terraform e do `kubectl`, que pede o token do cluster com `aws eks get-token` |
+| Terraform | 1.16 ou superior | declarado em `required_version` |
+| `kubectl` | um minor de distância do servidor 1.35, testado com 1.35.9 | para conferir o cluster depois do `apply` |
+
+**Custo:** cerca de US$ 0,22 por hora com este repositório de pé (plano de controle US$ 0,10, os dois nós cerca de US$ 0,08, o balanceador cerca de US$ 0,02, os IPs públicos e os discos completam). O ambiente é feito para subir e descer na mesma sessão de uso.
+
+### Uma vez por conta, antes do primeiro `apply`
+
+Três coisas existem antes do primeiro `apply`, criadas uma vez e fora do Terraform, porque o próprio Terraform depende delas. Elas servem aos quatro repositórios.
+
+1. **O bucket do estado**, com versionamento ligado. O nome é único no mundo, então leva o ID da conta. Cada repositório guarda o próprio estado nele, numa chave própria; a deste é `kubernetes/terraform.tfstate`.
+
+   ```bash
+   aws s3api create-bucket --bucket <nome-do-bucket>
+   aws s3api put-bucket-versioning --bucket <nome-do-bucket> \
+     --versioning-configuration Status=Enabled
+   ```
+
+2. **A identidade da pipeline:** o provedor de identidade do GitHub na conta e a role que as pipelines dos quatro repositórios assumem. A AWS recusa uma access entry para um principal que não existe, então a role nasce antes do cluster.
+
+   ```bash
+   aws iam create-open-id-connect-provider \
+     --url https://token.actions.githubusercontent.com \
+     --client-id-list sts.amazonaws.com
+   aws iam create-role --role-name oficina-github-actions \
+     --assume-role-policy-document file://politica-de-confianca.json
+   aws iam attach-role-policy --role-name oficina-github-actions \
+     --policy-arn arn:aws:iam::aws:policy/AdministratorAccess
+   ```
+
+   O `politica-de-confianca.json` aceita oito assuntos, um por repositório e por ambiente do GitHub, no formato com os IDs do dono e do repositório, que a API pública do GitHub devolve (`gh api repos/<dono>/<repositório> --jq '.id, .owner.id'`). Uma linha por repositório e ambiente, das oito:
+
+   ```json
+   {
+     "Version": "2012-10-17",
+     "Statement": [
+       {
+         "Effect": "Allow",
+         "Principal": {
+           "Federated": "arn:aws:iam::<id-da-conta>:oidc-provider/token.actions.githubusercontent.com"
+         },
+         "Action": "sts:AssumeRoleWithWebIdentity",
+         "Condition": {
+           "StringEquals": {
+             "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
+             "token.actions.githubusercontent.com:sub": [
+               "repo:<dono>@<id-do-dono>/oficina-mecanica-infra-kubernetes@<id-do-repositorio>:environment:homologacao",
+               "repo:<dono>@<id-do-dono>/oficina-mecanica-infra-kubernetes@<id-do-repositorio>:environment:producao"
+             ]
+           }
+         }
+       }
+     ]
+   }
+   ```
+
+   Por que o assunto é o ambiente, e não a branch, está no ADR-032: todo job que assume a role declara o ambiente da própria branch, e o ambiente só aceita essa branch (ADR-037).
+
+3. **Cota de pelo menos 4 vCPUs sob demanda** na região, para os dois `t3.medium`. Conta nova começa com 5:
+
+   ```bash
+   aws service-quotas get-service-quota --service-code ec2 \
+     --quota-code L-1216C47A --query Quota.Value
+   ```
+
+## Como aplicar pelo terminal
+
+```bash
+cp infra/backend.hcl.example infra/backend.hcl
+cp infra/terraform.tfvars.example infra/terraform.tfvars
+terraform -chdir=infra init -backend-config=backend.hcl
+terraform -chdir=infra fmt -check && terraform -chdir=infra validate
+terraform -chdir=infra plan -out=plano.tfplan
+terraform -chdir=infra apply plano.tfplan
+```
+
+No `backend.hcl` vai o nome do bucket do estado; no `terraform.tfvars`, o ARN do usuário de quem aplica e o da role da pipeline. O `plan` mostra 43 recursos a criar. **O `apply` levou 12m52s na medição**, quase todo esperando a AWS: o cluster levou 8m40s e o node group 3m0s. Ele termina com as saídas na tela. O mesmo `apply`, sobre o mesmo estado, roda pela pipeline, pelo botão do workflow "Infraestrutura"; os dois caminhos usam a trava do estado, então nunca rodam ao mesmo tempo.
+
+Todos os comandos deste README rodam da raiz do repositório; por isso o Terraform é chamado com `-chdir=infra`.
+
+## Como conferir
+
+```bash
+aws eks update-kubeconfig --region us-east-1 --name oficina
+kubectl get nodes
+kubectl -n kube-system get pods
+kubectl get namespace oficina
+aws ssm get-parameters-by-path --path /oficina/ --recursive --query 'Parameters[].Name'
+terraform -chdir=infra output
+```
+
+Dois nós `Ready`, os Pods de `kube-system` todos `Running` (entre eles o `metrics-server`), o namespace `oficina` criado e os nove parâmetros do contrato. O `update-kubeconfig` acrescenta o cluster ao `~/.kube/config` e o torna o contexto corrente; quem usa o `kubectl` com outros clusters volta para o seu com `kubectl config use-context <nome>`.
+
+O balanceador só marca os nós como saudáveis depois que a aplicação é publicada, porque a sonda dele é a de prontidão da aplicação. Com ela publicada:
+
+```bash
+aws elbv2 describe-target-health \
+  --target-group-arn "$(aws ssm get-parameter --name /oficina/balanceador/target-group-arn --query Parameter.Value --output text)" \
+  --query 'TargetHealthDescriptions[].TargetHealth.State'
+```
+
+devolve `healthy` para os dois nós.
+
+## Como destruir
+
+Antes, a autenticação e o banco, que dependem desta rede.
+
+```bash
+terraform -chdir=infra plan -destroy -out=destruicao.tfplan
+terraform -chdir=infra apply destruicao.tfplan
+```
+
+A destruição apaga tudo o que este repositório criou. **Ela levou 11m29s na medição**, dos quais 8m17s esperando a AWS drenar e remover os nós. A mesma destruição roda pelo botão do workflow "Infraestrutura".
+
+**Conferência de que nada ficou cobrando**, depois de derrubar os três repositórios de infraestrutura. Cada linha devolve uma lista vazia; a VPC padrão da conta e os recursos dela não aparecem nessas consultas:
+
+```bash
+aws eks list-clusters --query 'clusters'
+aws ec2 describe-instances --filters Name=instance-state-name,Values=pending,running,stopping,stopped --query 'Reservations[].Instances[].InstanceId'
+aws ec2 describe-volumes --query 'Volumes[].[VolumeId,State]'
+aws ec2 describe-addresses --query 'Addresses[].PublicIp'
+aws ec2 describe-network-interfaces --query 'NetworkInterfaces[].[NetworkInterfaceId,Status]'
+aws elbv2 describe-load-balancers --query 'LoadBalancers[].LoadBalancerName'
+aws elbv2 describe-target-groups --query 'TargetGroups[].TargetGroupName'
+aws ec2 describe-vpcs --query 'Vpcs[?IsDefault==`false`].VpcId'
+aws rds describe-db-instances --query 'DBInstances[].DBInstanceIdentifier'
+aws secretsmanager list-secrets --include-planned-deletion --query 'SecretList[].Name'
+aws ssm get-parameters-by-path --path /oficina/ --recursive --query 'Parameters[].Name'
+aws iam list-roles --query "Roles[?starts_with(RoleName, 'oficina-')].RoleName"
+```
+
+A última lista pode trazer a role da pipeline, que é permanente e não é criada aqui; qualquer outra `oficina-*` é resto.
+
+**Quando a destruição não resolve:**
+
+- **A rede não sai** (`DependencyViolation` na VPC ou numa sub-rede): sobrou interface de rede, balanceador ou security group. A quinta consulta, filtrada por `Name=vpc-id,Values=<vpc>`, mostra o que prende; uma interface `available` se apaga com `aws ec2 delete-network-interface`, e uma `in-use` pertence a um recurso que ainda existe, quase sempre de um repositório derrubado fora da ordem.
+- **O Terraform não alcança o cluster** (cluster apagado por fora, ou access entry removida): o estado guarda o namespace, que só se apaga pela API do cluster. A saída é tirá-lo do estado e destruir o resto:
+
+  ```bash
+  terraform -chdir=infra state rm kubernetes_namespace_v1.oficina
+  terraform -chdir=infra plan -destroy -out=destruicao.tfplan
+  terraform -chdir=infra apply destruicao.tfplan
+  ```
+
+## A pipeline
+
+Dois workflows do GitHub Actions, os dois em runner hospedado pelo GitHub (`ubuntu-24.04`), entrando na AWS por OIDC, sem chave guardada (ADR-032):
+
+- [`.github/workflows/ci.yml`](.github/workflows/ci.yml), o **"CI"**. Em todo pull request para `main` ou `homologacao`, o job **Conferência** roda `init -backend=false`, `fmt -check` e `validate`, sem credencial e sem estado. Em todo push nessas duas branches, que é o merge de um pull request, o job **Publicação** assume a role no ambiente da branch, procura a VPC `oficina` e, se ela existe, roda o `plan` e aplica o plano salvo. **Se ela não existe, escreve "Publicação pulada: o ambiente está derrubado." no resumo e termina verde**: o merge atualiza o ambiente de pé, mas nunca o cria do zero, porque criar é ação explícita de quem paga.
+- [`.github/workflows/infra.yml`](.github/workflows/infra.yml), o **"Infraestrutura"**. Só pelo botão **Run workflow** da aba Actions, com a escolha entre `apply` e `destroy`, sobre o mesmo estado do terminal. Imprime o plano no log antes de aplicar, e as saídas no resumo da execução.
+
+As duas branches, `homologacao` e `main`, só recebem mudança por pull request, e cada uma publica no ambiente do GitHub de mesmo papel, `homologacao` e `producao`; os dois apontam para o mesmo ambiente na AWS (ADR-037). Os dois workflows dividem a fila `infra`, então dois `apply` deste repositório nunca rodam juntos.
+
+Os workflows leem quatro segredos do repositório, em **Settings, Secrets and variables, Actions**: `AWS_ROLE_ARN`, o ARN da role; `TF_STATE_BUCKET`, o nome do bucket do estado; e `TF_VAR_ARN_DO_ADMINISTRADOR` e `TF_VAR_ARN_DA_PIPELINE`, os dois ARNs que o Terraform recebe como administradores do cluster.
+
+**Deploy ativo:** o ambiente é efêmero, criado e destruído a cada sessão de uso, então não há endereço permanente a apontar. A evidência de cada publicação é a execução dela na aba **Actions** deste repositório.
+
+## As decisões deste repositório
+
+**Os nós ficam na rede pública, e o banco na privada.** Os nós saem para a internet pelo internet gateway, para baixar as imagens e falar com a API do cluster; sub-rede privada para eles exigiria um NAT gateway, que cobra por hora e por volume. Nenhuma porta dos nós é aberta para fora: a única entrada é a `30080`, e só a partir do balanceador. As sub-redes privadas não têm rota para fora da VPC e não precisam de NAT, porque o banco só recebe conexões (ADR-031).
+
+**Duas zonas, e nunca a `use1-az3`.** O EKS e o grupo de sub-redes do RDS exigem duas zonas, e o EKS não aceita a zona de ID `use1-az3` de `us-east-1`. O nome de zona que aponta para esse ID muda de conta para conta, então as zonas são escolhidas pela lista da região já sem ele.
+
+**Dois nós, em número fixo.** Dois `t3.medium` somam 4 vCPUs, dentro da cota inicial de uma conta nova, e comportam a aplicação em até 4 réplicas e a caixa de e-mail. O número de réplicas da aplicação escala sozinho, pelo HPA; o número de nós, não.
+
+**Quem cria o cluster não vira administrador sozinho.** O cluster usa o modo de acesso `API`, sem a permissão automática de quem o criou, e declara os dois administradores por access entry: o usuário de quem aplica pelo terminal e a role da pipeline. Os dois caminhos chegam ao cluster pelo mesmo mecanismo.
+
+**O namespace espera 60 segundos pela permissão.** A associação da política de administrador é aceita pela AWS antes de valer dentro do cluster, e um objeto pedido no mesmo segundo é recusado com `forbidden`. A espera fica entre as associações e o namespace.
+
+**A rota de saída vive mais que os nós.** Os nós falam com a API do cluster pelo endereço público dela, então dependem do internet gateway. O node group depende das associações da route table, e por isso a destruição só tira a rota depois dos nós.
+
+**O balanceador nasce aqui, e não no cluster.** Ele é criado pelo Terraform, com o target group ligado ao Auto Scaling Group do node group, e não por um controlador dentro do cluster, cujo balanceador ficaria fora do estado e sobreviveria ao `destroy` (ADR-036). O security group dele tem a saída declarada só para a porta `30080` dos nós, porque o Terraform remove a regra de saída padrão; a entrada é acrescentada pelo repositório da autenticação, a partir do VPC Link do API Gateway.
+
+**O segredo do JWT de funcionário é gerado aqui.** O valor do `docker-compose.yml` da aplicação é público e serve só ao ambiente local; na nuvem, o segredo é gerado pelo Terraform, guardado no Secrets Manager e entregue à aplicação pela publicação dela. O nome é fixo e a janela de recuperação é zero, porque um segredo apagado com a janela padrão fica 30 dias agendado para exclusão e bloqueia o nome no `apply` seguinte.
+
+## As APIs
+
+Este repositório não expõe API. As da aplicação estão documentadas no contrato OpenAPI, [`openapi.yaml`](https://github.com/paulo-juchimiuk/oficina-mecanica-api/blob/main/openapi.yaml), servido pelo Swagger da própria aplicação em `http://localhost:8080/swagger-ui.html` na execução local, e a forma de chamá-las está no README do [`oficina-mecanica-api`](https://github.com/paulo-juchimiuk/oficina-mecanica-api).
