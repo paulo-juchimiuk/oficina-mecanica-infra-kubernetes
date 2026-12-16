@@ -60,7 +60,8 @@ Os outros repositórios leem o que este cria por parâmetros do SSM, com o prefi
 | `/oficina/rede/sub-redes-privadas` | as duas sub-redes privadas | banco, autenticação |
 | `/oficina/rede/sg-dos-nos` | o security group dos nós | banco |
 | `/oficina/cluster/nome` | o nome do cluster | aplicação |
-| `/oficina/balanceador/listener-arn`, `/oficina/balanceador/sg`, `/oficina/balanceador/target-group-arn` | o listener, o security group e o target group do balanceador | autenticação |
+| `/oficina/balanceador/listener-arn`, `/oficina/balanceador/sg` | o listener e o security group do balanceador | autenticação |
+| `/oficina/balanceador/target-group-arn` | o target group do balanceador | a conferência da saúde dos nós, em "Como conferir" |
 | `/oficina/aplicacao/segredo-jwt-arn` | o ARN do segredo do JWT de funcionário | aplicação |
 
 ## A ordem com os outros repositórios
