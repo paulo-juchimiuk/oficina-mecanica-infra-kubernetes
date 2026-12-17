@@ -1,0 +1,327 @@
+{
+  "name": "Oficina",
+  "description": "Observabilidade da oficina mecânica: latência, recursos do Kubernetes, disponibilidade, volume e tempo das ordens de serviço, erros nas integrações e logs correlacionados.",
+  "permissions": "PUBLIC_READ_ONLY",
+  "pages": [
+    {
+      "name": "Oficina",
+      "description": "Os itens D2 e D3 do enunciado, um painel por item.",
+      "widgets": [
+        {
+          "title": "Latência das APIs, p95 e p99 por rota (D2.1)",
+          "layout": {
+            "column": 1,
+            "row": 1,
+            "width": 6,
+            "height": 3
+          },
+          "linkedEntityGuids": null,
+          "visualization": {
+            "id": "viz.line"
+          },
+          "rawConfiguration": {
+            "nrqlQueries": [
+              {
+                "accountIds": [
+                  "${conta}"
+                ],
+                "query": "SELECT percentile(duration, 95, 99) FROM Transaction WHERE appName = '${aplicacao}' AND name NOT LIKE '%actuator%' FACET name TIMESERIES"
+              }
+            ],
+            "platformOptions": {
+              "ignoreTimeRange": false
+            },
+            "legend": {
+              "enabled": true
+            },
+            "yAxisLeft": {
+              "zero": true
+            }
+          }
+        },
+        {
+          "title": "Disponibilidade: sondas de saúde respondendo 200, em % (D2.3)",
+          "layout": {
+            "column": 7,
+            "row": 1,
+            "width": 3,
+            "height": 3
+          },
+          "linkedEntityGuids": null,
+          "visualization": {
+            "id": "viz.line"
+          },
+          "rawConfiguration": {
+            "nrqlQueries": [
+              {
+                "accountIds": [
+                  "${conta}"
+                ],
+                "query": "SELECT percentage(count(*), WHERE http.statusCode = 200) AS 'Sondas com 200' FROM Transaction WHERE appName = '${aplicacao}' AND name = 'WebTransaction/Spring/actuator/health (GET)' TIMESERIES"
+              }
+            ],
+            "platformOptions": {
+              "ignoreTimeRange": false
+            },
+            "legend": {
+              "enabled": true
+            },
+            "yAxisLeft": {
+              "zero": true
+            }
+          }
+        },
+        {
+          "title": "Pods prontos no namespace ${namespace} (D2.3)",
+          "layout": {
+            "column": 10,
+            "row": 1,
+            "width": 3,
+            "height": 3
+          },
+          "linkedEntityGuids": null,
+          "visualization": {
+            "id": "viz.line"
+          },
+          "rawConfiguration": {
+            "nrqlQueries": [
+              {
+                "accountIds": [
+                  "${conta}"
+                ],
+                "query": "SELECT uniqueCount(podName) AS 'Pods prontos' FROM K8sPodSample WHERE clusterName = '${cluster}' AND namespaceName = '${namespace}' AND isReady = 1 FACET deploymentName TIMESERIES"
+              }
+            ],
+            "platformOptions": {
+              "ignoreTimeRange": false
+            },
+            "legend": {
+              "enabled": true
+            },
+            "yAxisLeft": {
+              "zero": true
+            }
+          }
+        },
+        {
+          "title": "CPU por Pod, em cores, contra o request (D2.2)",
+          "layout": {
+            "column": 1,
+            "row": 4,
+            "width": 4,
+            "height": 3
+          },
+          "linkedEntityGuids": null,
+          "visualization": {
+            "id": "viz.line"
+          },
+          "rawConfiguration": {
+            "nrqlQueries": [
+              {
+                "accountIds": [
+                  "${conta}"
+                ],
+                "query": "SELECT average(cpuUsedCores) AS 'usado', average(cpuRequestedCores) AS 'request' FROM K8sContainerSample WHERE clusterName = '${cluster}' AND namespaceName = '${namespace}' FACET podName TIMESERIES"
+              }
+            ],
+            "platformOptions": {
+              "ignoreTimeRange": false
+            },
+            "legend": {
+              "enabled": true
+            },
+            "yAxisLeft": {
+              "zero": true
+            }
+          }
+        },
+        {
+          "title": "Memória por Pod, em bytes, contra o request (D2.2)",
+          "layout": {
+            "column": 5,
+            "row": 4,
+            "width": 4,
+            "height": 3
+          },
+          "linkedEntityGuids": null,
+          "visualization": {
+            "id": "viz.line"
+          },
+          "rawConfiguration": {
+            "nrqlQueries": [
+              {
+                "accountIds": [
+                  "${conta}"
+                ],
+                "query": "SELECT average(memoryWorkingSetBytes) AS 'usada', average(memoryRequestedBytes) AS 'request' FROM K8sContainerSample WHERE clusterName = '${cluster}' AND namespaceName = '${namespace}' FACET podName TIMESERIES"
+              }
+            ],
+            "platformOptions": {
+              "ignoreTimeRange": false
+            },
+            "legend": {
+              "enabled": true
+            },
+            "yAxisLeft": {
+              "zero": true
+            }
+          }
+        },
+        {
+          "title": "CPU e memória por nó, em % do alocável (D2.2)",
+          "layout": {
+            "column": 9,
+            "row": 4,
+            "width": 4,
+            "height": 3
+          },
+          "linkedEntityGuids": null,
+          "visualization": {
+            "id": "viz.line"
+          },
+          "rawConfiguration": {
+            "nrqlQueries": [
+              {
+                "accountIds": [
+                  "${conta}"
+                ],
+                "query": "SELECT average(cpuUsedCores / allocatableCpuCores) * 100 AS 'CPU', average(memoryWorkingSetBytes / allocatableMemoryBytes) * 100 AS 'Memória' FROM K8sNodeSample WHERE clusterName = '${cluster}' FACET nodeName TIMESERIES"
+              }
+            ],
+            "platformOptions": {
+              "ignoreTimeRange": false
+            },
+            "legend": {
+              "enabled": true
+            },
+            "yAxisLeft": {
+              "zero": true
+            }
+          }
+        },
+        {
+          "title": "Volume diário de ordens de serviço abertas (D3.1)",
+          "layout": {
+            "column": 1,
+            "row": 7,
+            "width": 4,
+            "height": 3
+          },
+          "linkedEntityGuids": null,
+          "visualization": {
+            "id": "viz.line"
+          },
+          "rawConfiguration": {
+            "nrqlQueries": [
+              {
+                "accountIds": [
+                  "${conta}"
+                ],
+                "query": "SELECT count(*) AS 'OS abertas' FROM Transaction WHERE appName = '${aplicacao}' AND name = 'WebTransaction/SpringController/ordens-servico (POST)' AND http.statusCode = 201 TIMESERIES 1 day SINCE 7 days ago"
+              }
+            ],
+            "platformOptions": {
+              "ignoreTimeRange": true
+            },
+            "legend": {
+              "enabled": true
+            },
+            "yAxisLeft": {
+              "zero": true
+            }
+          }
+        },
+        {
+          "title": "Tempo médio por OS, em segundos: Diagnóstico, Execução e Finalização, de FINALIZADA a ENTREGUE (D3.2)",
+          "layout": {
+            "column": 5,
+            "row": 7,
+            "width": 4,
+            "height": 3
+          },
+          "linkedEntityGuids": null,
+          "visualization": {
+            "id": "viz.bar"
+          },
+          "rawConfiguration": {
+            "nrqlQueries": [
+              {
+                "accountIds": [
+                  "${conta}"
+                ],
+                "query": "SELECT sum(duracao_segundos) / uniqueCount(ordem_servico_id) AS 'segundos por OS' FROM TransicaoDeStatus WHERE status IN ('EM_DIAGNOSTICO', 'EM_EXECUCAO', 'FINALIZADA') FACET status SINCE 7 days ago"
+              }
+            ],
+            "platformOptions": {
+              "ignoreTimeRange": true
+            }
+          }
+        },
+        {
+          "title": "Erros e falhas nas integrações: banco, e-mail e funções da autenticação (D3.3)",
+          "layout": {
+            "column": 9,
+            "row": 7,
+            "width": 4,
+            "height": 3
+          },
+          "linkedEntityGuids": null,
+          "visualization": {
+            "id": "viz.line"
+          },
+          "rawConfiguration": {
+            "nrqlQueries": [
+              {
+                "accountIds": [
+                  "${conta}"
+                ],
+                "query": "SELECT count(*) FROM TransactionError WHERE appName = '${aplicacao}' FACET CASES(WHERE error.class LIKE 'org.springframework.mail%' OR error.class LIKE 'jakarta.mail%' AS 'e-mail', WHERE error.class LIKE 'org.springframework.dao%' OR error.class LIKE 'org.springframework.jdbc%' OR error.class LIKE 'org.springframework.transaction%' OR error.class LIKE 'org.hibernate%' OR error.class LIKE 'org.postgresql%' AS 'banco') TIMESERIES"
+              },
+              {
+                "accountIds": [
+                  "${conta}"
+                ],
+                "query": "SELECT sum(provider.errors.Sum) FROM ServerlessSample WHERE provider.functionName LIKE 'oficina-%' FACET provider.functionName TIMESERIES"
+              }
+            ],
+            "platformOptions": {
+              "ignoreTimeRange": false
+            },
+            "legend": {
+              "enabled": true
+            },
+            "yAxisLeft": {
+              "zero": true
+            }
+          }
+        },
+        {
+          "title": "Logs da aplicação, com o identificador do gateway e o trace (D2.5)",
+          "layout": {
+            "column": 1,
+            "row": 10,
+            "width": 12,
+            "height": 4
+          },
+          "linkedEntityGuids": null,
+          "visualization": {
+            "id": "viz.table"
+          },
+          "rawConfiguration": {
+            "nrqlQueries": [
+              {
+                "accountIds": [
+                  "${conta}"
+                ],
+                "query": "SELECT level, message, context.requisicao_id, trace.id FROM Log WHERE entity.name = '${aplicacao}' SINCE 30 minutes ago LIMIT 100"
+              }
+            ],
+            "platformOptions": {
+              "ignoreTimeRange": true
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

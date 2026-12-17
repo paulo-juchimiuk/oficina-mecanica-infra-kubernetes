@@ -55,3 +55,26 @@ variable "porta_da_aplicacao_no_no" {
   type        = number
   default     = 30080
 }
+
+variable "conta_do_new_relic" {
+  description = "ID da conta do New Relic que recebe a telemetria do cluster, da aplicacao, da funcao e do banco"
+  type        = number
+}
+
+variable "chave_de_usuario_do_new_relic" {
+  description = "User key do New Relic, com que o Terraform cria o dashboard, os alertas e o vinculo com a AWS"
+  type        = string
+  sensitive   = true
+}
+
+variable "chave_de_licenca_do_new_relic" {
+  description = "License key do New Relic, com que a aplicacao e o cluster enviam telemetria"
+  type        = string
+  sensitive   = true
+}
+
+variable "email_dos_alertas" {
+  description = "Endereco que recebe o e-mail de cada incidente da politica de alertas Oficina"
+  type        = string
+  sensitive   = true
+}

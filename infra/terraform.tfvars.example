@@ -1,2 +1,6 @@
-arn_do_administrador = "arn:aws:iam::123456789012:user/administrador"
-arn_da_pipeline      = "arn:aws:iam::123456789012:role/oficina-github-actions"
+arn_do_administrador          = "arn:aws:iam::123456789012:user/administrador"
+arn_da_pipeline               = "arn:aws:iam::123456789012:role/oficina-github-actions"
+conta_do_new_relic            = 1234567
+chave_de_usuario_do_new_relic = "cole-aqui-a-user-key"
+chave_de_licenca_do_new_relic = "cole-aqui-a-license-key"
+email_dos_alertas             = "alertas@example.com"
