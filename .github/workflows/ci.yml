@@ -49,6 +49,10 @@ jobs:
       BUCKET_DO_ESTADO: ${{ secrets.TF_STATE_BUCKET }}
       TF_VAR_arn_do_administrador: ${{ secrets.TF_VAR_ARN_DO_ADMINISTRADOR }}
       TF_VAR_arn_da_pipeline: ${{ secrets.TF_VAR_ARN_DA_PIPELINE }}
+      TF_VAR_conta_do_new_relic: ${{ secrets.NEW_RELIC_ACCOUNT_ID }}
+      TF_VAR_chave_de_usuario_do_new_relic: ${{ secrets.NEW_RELIC_API_KEY }}
+      TF_VAR_chave_de_licenca_do_new_relic: ${{ secrets.NEW_RELIC_LICENSE_KEY }}
+      TF_VAR_email_dos_alertas: ${{ secrets.TF_VAR_EMAIL_DOS_ALERTAS }}
       TF_IN_AUTOMATION: "true"
     steps:
       - name: Checkout
