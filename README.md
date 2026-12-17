@@ -93,7 +93,7 @@ Para derrubar, a ordem inversa: autenticação, banco e, por último, este.
 
 ### Uma vez por conta, antes do primeiro `apply`
 
-Três coisas existem antes do primeiro `apply`, criadas uma vez e fora do Terraform, porque o próprio Terraform depende delas. Elas servem aos quatro repositórios.
+Quatro coisas existem antes do primeiro `apply`, criadas uma vez e fora do Terraform, porque o próprio Terraform depende delas. O bucket e a role servem aos quatro repositórios.
 
 1. **O bucket do estado**, com versionamento ligado. O nome é único no mundo, então leva o ID da conta. Cada repositório guarda o próprio estado nele, numa chave própria; a deste é `kubernetes/terraform.tfstate`.
 
@@ -150,6 +150,8 @@ Três coisas existem antes do primeiro `apply`, criadas uma vez e fora do Terraf
      --quota-code L-1216C47A --query Quota.Value
    ```
 
+4. **A conta New Relic**, no plano gratuito e na região US, com três valores, que vão para o `terraform.tfvars` e para os segredos da pipeline. As duas chaves ficam na tela de chaves, em `https://one.newrelic.com/api-keys`, que o menu do usuário abre em **API keys**: a **License key** é a do tipo **Ingest - License**, que a conta já traz, e é com ela que a aplicação e o cluster enviam dados; a **User key** se cria ali, em **Create a key**, com o tipo **User**, e é com ela que o Terraform cria o dashboard, os alertas e o vínculo com a AWS. O **ID da conta** está em **Administration > Access management > Accounts**, pelo mesmo menu.
+
 ## Como aplicar pelo terminal
 
 ```bash
@@ -195,21 +197,21 @@ A ferramenta é o New Relic, no plano gratuito (RFC-004 e ADR-038). Este reposit
 - **A coleta do cluster**, pelo chart `nri-bundle` no namespace `newrelic`: um Pod por nó lendo o kubelet, e o kube-state-metrics. Deles saem a CPU, a memória e a prontidão de cada Pod e de cada nó.
 - **O Secret `observabilidade`**, no namespace `oficina`, com a License key, que o Deployment da aplicação lê para ligar o agente Java.
 - **A consulta à AWS**, a cada 5 minutos, da função de autenticação e do banco, pela role `NewRelicInfrastructure-Integrations`, só de leitura, que confia só na conta AWS do New Relic e exige como external ID o número da conta New Relic.
-- **O dashboard "Oficina"**, em [`infra/dashboards/oficina.json.tftpl`](infra/dashboards/oficina.json.tftpl), com um painel por item do enunciado:
+- **O dashboard "Oficina"**, em [`infra/dashboards/oficina.json.tftpl`](infra/dashboards/oficina.json.tftpl), com o que o enunciado pede monitorar e expor:
 
-| Painel | Item | De onde vem |
+| Painel | Item do enunciado | De onde vem |
 |---|---|---|
-| Latência das APIs, p95 e p99 por rota | D2.1 | as transações da aplicação, menos as sondas de saúde |
-| CPU por Pod, memória por Pod, e CPU e memória por nó | D2.2 | a coleta do cluster, contra os `requests` e o alocável de cada nó |
-| Disponibilidade e Pods prontos | D2.3 | o percentual de respostas 200 das sondas de saúde, e a prontidão dos Pods do namespace `oficina` |
-| Logs da aplicação | D2.5 | os logs em JSON que o agente encaminha, com o `requisicao_id` e o `trace.id` |
-| Volume diário de ordens de serviço abertas | D3.1 | as criações de OS respondidas com 201, por dia, nos últimos 7 dias |
-| Tempo médio por OS em cada status | D3.2 | o evento `TransicaoDeStatus` da aplicação: Diagnóstico é o tempo em `EM_DIAGNOSTICO`, Execução o tempo em `EM_EXECUCAO` e Finalização o tempo entre `FINALIZADA` e `ENTREGUE`, em média por OS (ADR-008) |
-| Erros e falhas nas integrações | D3.3 | os erros 5xx da aplicação pela classe da exceção, que separa o banco do e-mail, e os erros das duas funções da autenticação |
+| Latência das APIs, p95 e p99 por rota | Latência das APIs | as transações da aplicação, menos as sondas de saúde |
+| CPU por Pod, memória por Pod, e CPU e memória por nó | Consumo de recursos do Kubernetes | a coleta do cluster, contra os `requests` e o alocável de cada nó |
+| Disponibilidade e Pods prontos | Healthchecks e uptime | o percentual de respostas 200 das sondas de saúde, e a prontidão dos Pods do namespace `oficina` |
+| Logs da aplicação | Logs estruturados, com correlação entre requisições | os logs em JSON que o agente encaminha, com o `requisicao_id` e o `trace.id` |
+| Volume diário de ordens de serviço abertas | Volume diário de ordens de serviço | as criações de OS respondidas com 201, por dia do calendário de Brasília, nos últimos 7 dias |
+| Tempo médio por OS em cada status | Tempo médio de execução por status | o evento `TransicaoDeStatus` da aplicação: Diagnóstico é o tempo em `EM_DIAGNOSTICO`, Execução o tempo em `EM_EXECUCAO` e Finalização o tempo entre `FINALIZADA` e `ENTREGUE`, em média por OS (ADR-008) |
+| Erros e falhas nas integrações | Erros e falhas nas integrações | os erros 5xx da aplicação pela classe da exceção, que separa o banco do e-mail, e os erros das duas funções da autenticação como a AWS os conta, a invocação que termina em exceção ou em tempo esgotado. A falha que a função de autenticação trata, como o banco fora, responde 500 com `ERRO_INTERNO` e fica no log dela, no CloudWatch (ADR-038) |
 
 - **A política de alertas "Oficina"**, com duas condições, e o e-mail de cada incidente:
-  - **Falha no processamento de ordem de serviço (D2.4):** qualquer resposta 5xx numa rota de ordem de serviço ou do cliente. Erro do cliente, de 400 a 499, não conta. O incidente fecha sozinho cinco minutos depois do último erro.
-  - **Aplicação sem sinal (D2.3):** nenhuma transação da aplicação, nem das sondas, por três minutos.
+  - **Falha no processamento de ordem de serviço:** qualquer resposta 5xx numa rota de ordem de serviço ou do cliente. Erro do cliente, de 400 a 499, não conta. O incidente fecha sozinho quando o sinal expira, depois de cinco minutos sem erro novo.
+  - **Aplicação sem sinal:** nenhuma transação da aplicação, nem das sondas, por três minutos.
 
 O gateway fica fora da consulta, porque ela não cobre o tipo HTTP API: as métricas e o log de acesso dele ficam no CloudWatch, e o log de acesso traz o mesmo identificador que a aplicação grava como `requisicao_id`.
 
@@ -223,15 +225,19 @@ terraform -chdir=infra output painel_do_new_relic
 
 Os Pods do `newrelic` todos `Running`; o cluster `oficina` aparece na tela de Kubernetes do New Relic, a aplicação `oficina-mecanica-api` no APM, e a última saída é o endereço do dashboard.
 
-**O alerta disparando de verdade**, com o endereço do gateway em `URL`, um token de funcionário em `TOKEN` e uma OS recebida em `OS`, como no README da aplicação:
+**O alerta disparando de verdade**, pelo gateway, com o usuário administrativo e a OS 1 da carga de demonstração, que está recebida:
 
 ```bash
+URL=$(aws ssm get-parameter --name /oficina/gateway/url --query Parameter.Value --output text)
+TOKEN=$(curl -s -X POST "$URL/api/v1/auth/login" -H 'Content-Type: application/json' \
+  -d '{"login":"admin","senha":"admin123"}' | sed -E 's/.*"token":"([^"]+)".*/\1/')
+OS=d0000000-0000-4000-8000-000000000001
 kubectl -n oficina scale deployment email --replicas=0
 curl -s -o /dev/null -w '%{http_code}\n' -X POST -H "Authorization: Bearer $TOKEN" "$URL/api/v1/ordens-servico/$OS/diagnostico/inicio"
 kubectl -n oficina scale deployment email --replicas=1
 ```
 
-A transição responde 500, porque a OS não muda de status sem o e-mail ao cliente (ADR-026). O incidente abre na política "Oficina" e o e-mail chega cerca de um minuto e meio depois do pedido que falhou; ele fecha sozinho cinco minutos depois do último erro, com um segundo e-mail.
+A transição responde 500, porque a OS não muda de status sem o e-mail ao cliente (ADR-026). O incidente abre na política "Oficina" e o e-mail chega cerca de um minuto e meio depois do pedido que falhou; ele fecha sozinho cerca de seis minutos depois do último erro, 6m05s na medição, com um segundo e-mail.
 
 ## Como destruir
 
@@ -266,10 +272,10 @@ A última lista pode trazer a role da pipeline, que é permanente e não é cria
 **Quando a destruição não resolve:**
 
 - **A rede não sai** (`DependencyViolation` na VPC ou numa sub-rede): sobrou interface de rede, balanceador ou security group. A quinta consulta, filtrada por `Name=vpc-id,Values=<vpc>`, mostra o que prende; uma interface `available` se apaga com `aws ec2 delete-network-interface`, e uma `in-use` pertence a um recurso que ainda existe, quase sempre de um repositório derrubado fora da ordem.
-- **O Terraform não alcança o cluster** (cluster apagado por fora, ou access entry removida): o estado guarda o namespace, que só se apaga pela API do cluster. A saída é tirá-lo do estado e destruir o resto:
+- **O Terraform não alcança o cluster** (cluster apagado por fora, ou access entry removida): o estado guarda o namespace, o Secret `observabilidade` e o chart do New Relic, que só se apagam pela API do cluster e morrem com ele. A saída é tirá-los do estado e destruir o resto:
 
   ```bash
-  terraform -chdir=infra state rm kubernetes_namespace_v1.oficina
+  terraform -chdir=infra state rm kubernetes_namespace_v1.oficina kubernetes_secret_v1.observabilidade helm_release.new_relic
   terraform -chdir=infra plan -destroy -out=destruicao.tfplan
   terraform -chdir=infra apply destruicao.tfplan
   ```
