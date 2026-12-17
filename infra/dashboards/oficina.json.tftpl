@@ -209,7 +209,7 @@
           },
           "linkedEntityGuids": null,
           "visualization": {
-            "id": "viz.line"
+            "id": "viz.stacked-bar"
           },
           "rawConfiguration": {
             "nrqlQueries": [
@@ -225,14 +225,11 @@
             },
             "legend": {
               "enabled": true
-            },
-            "yAxisLeft": {
-              "zero": true
             }
           }
         },
         {
-          "title": "Tempo médio por OS, em segundos: Diagnóstico, Execução e Finalização, de FINALIZADA a ENTREGUE (D3.2)",
+          "title": "Tempo médio por OS, em horas: Diagnóstico, Execução e Finalização, de FINALIZADA a ENTREGUE (D3.2)",
           "layout": {
             "column": 5,
             "row": 7,
@@ -249,7 +246,7 @@
                 "accountIds": [
                   "${conta}"
                 ],
-                "query": "SELECT sum(duracao_segundos) / uniqueCount(ordem_servico_id) AS 'segundos por OS' FROM TransicaoDeStatus WHERE status IN ('EM_DIAGNOSTICO', 'EM_EXECUCAO', 'FINALIZADA') FACET status SINCE 7 days ago"
+                "query": "SELECT sum(duracao_segundos) / 3600 / uniqueCount(ordem_servico_id) AS 'horas por OS' FROM TransicaoDeStatus WHERE status IN ('EM_DIAGNOSTICO', 'EM_EXECUCAO', 'FINALIZADA') FACET status SINCE 7 days ago"
               }
             ],
             "platformOptions": {
@@ -313,7 +310,7 @@
                 "accountIds": [
                   "${conta}"
                 ],
-                "query": "SELECT level, message, context.requisicao_id, trace.id FROM Log WHERE entity.name = '${aplicacao}' SINCE 30 minutes ago LIMIT 100"
+                "query": "SELECT level, message, context.requisicao_id, trace.id FROM Log WHERE entity.name = '${aplicacao}' AND context.requisicao_id IS NOT NULL SINCE 30 minutes ago LIMIT 100"
               }
             ],
             "platformOptions": {

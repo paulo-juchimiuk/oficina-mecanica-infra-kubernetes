@@ -92,11 +92,13 @@ resource "newrelic_cloud_aws_integrations" "oficina" {
 
   lambda {
     aws_regions              = [var.regiao]
+    fetch_tags               = true
     metrics_polling_interval = 300
   }
 
   rds {
     aws_regions              = [var.regiao]
+    fetch_tags               = true
     metrics_polling_interval = 300
   }
 }
