@@ -5,10 +5,10 @@
   "pages": [
     {
       "name": "Oficina",
-      "description": "Os itens D2 e D3 do enunciado, um painel por item.",
+      "description": "Monitoramento da aplicação e do cluster, e as métricas de negócio das ordens de serviço.",
       "widgets": [
         {
-          "title": "Latência das APIs, p95 e p99 por rota (D2.1)",
+          "title": "Latência das APIs, p95 e p99 por rota",
           "layout": {
             "column": 1,
             "row": 1,
@@ -40,7 +40,7 @@
           }
         },
         {
-          "title": "Disponibilidade: sondas de saúde respondendo 200, em % (D2.3)",
+          "title": "Disponibilidade: sondas de saúde respondendo 200, em %",
           "layout": {
             "column": 7,
             "row": 1,
@@ -72,7 +72,7 @@
           }
         },
         {
-          "title": "Pods prontos no namespace ${namespace} (D2.3)",
+          "title": "Pods prontos no namespace ${namespace}",
           "layout": {
             "column": 10,
             "row": 1,
@@ -104,7 +104,7 @@
           }
         },
         {
-          "title": "CPU por Pod, em cores, contra o request (D2.2)",
+          "title": "CPU por Pod, em cores, contra o request",
           "layout": {
             "column": 1,
             "row": 4,
@@ -136,7 +136,7 @@
           }
         },
         {
-          "title": "Memória por Pod, em bytes, contra o request (D2.2)",
+          "title": "Memória por Pod, em bytes, contra o request",
           "layout": {
             "column": 5,
             "row": 4,
@@ -168,7 +168,7 @@
           }
         },
         {
-          "title": "CPU e memória por nó, em % do alocável (D2.2)",
+          "title": "CPU e memória por nó, em % do alocável",
           "layout": {
             "column": 9,
             "row": 4,
@@ -200,7 +200,7 @@
           }
         },
         {
-          "title": "Volume diário de ordens de serviço abertas (D3.1)",
+          "title": "Volume diário de ordens de serviço abertas",
           "layout": {
             "column": 1,
             "row": 7,
@@ -209,7 +209,7 @@
           },
           "linkedEntityGuids": null,
           "visualization": {
-            "id": "viz.stacked-bar"
+            "id": "viz.bar"
           },
           "rawConfiguration": {
             "nrqlQueries": [
@@ -217,7 +217,7 @@
                 "accountIds": [
                   "${conta}"
                 ],
-                "query": "SELECT count(*) AS 'OS abertas' FROM Transaction WHERE appName = '${aplicacao}' AND name = 'WebTransaction/SpringController/ordens-servico (POST)' AND http.statusCode = 201 TIMESERIES 1 day SINCE 7 days ago"
+                "query": "SELECT count(*) AS 'OS abertas' FROM Transaction WHERE appName = '${aplicacao}' AND name = 'WebTransaction/SpringController/ordens-servico (POST)' AND http.statusCode = 201 FACET dateOf(timestamp) ORDER BY min(timestamp) SINCE 7 days ago WITH TIMEZONE 'America/Sao_Paulo'"
               }
             ],
             "platformOptions": {
@@ -229,7 +229,7 @@
           }
         },
         {
-          "title": "Tempo médio por OS, em horas: Diagnóstico, Execução e Finalização, de FINALIZADA a ENTREGUE (D3.2)",
+          "title": "Tempo médio por OS, em horas: Diagnóstico, Execução e Finalização, de FINALIZADA a ENTREGUE",
           "layout": {
             "column": 5,
             "row": 7,
@@ -255,7 +255,7 @@
           }
         },
         {
-          "title": "Erros e falhas nas integrações: banco, e-mail e funções da autenticação (D3.3)",
+          "title": "Erros e falhas nas integrações: banco, e-mail e funções da autenticação",
           "layout": {
             "column": 9,
             "row": 7,
@@ -272,7 +272,7 @@
                 "accountIds": [
                   "${conta}"
                 ],
-                "query": "SELECT count(*) FROM TransactionError WHERE appName = '${aplicacao}' FACET CASES(WHERE error.class LIKE 'org.springframework.mail%' OR error.class LIKE 'jakarta.mail%' AS 'e-mail', WHERE error.class LIKE 'org.springframework.dao%' OR error.class LIKE 'org.springframework.jdbc%' OR error.class LIKE 'org.springframework.transaction%' OR error.class LIKE 'org.hibernate%' OR error.class LIKE 'org.postgresql%' AS 'banco') TIMESERIES"
+                "query": "SELECT filter(count(*), WHERE error.class LIKE 'org.springframework.dao%' OR error.class LIKE 'org.springframework.jdbc%' OR error.class LIKE 'org.springframework.orm%' OR error.class LIKE 'org.springframework.transaction%' OR error.class LIKE 'org.hibernate%' OR error.class LIKE 'org.postgresql%') AS 'banco', filter(count(*), WHERE error.class LIKE 'org.springframework.mail%' OR error.class LIKE 'jakarta.mail%') AS 'e-mail' FROM TransactionError WHERE appName = '${aplicacao}' TIMESERIES"
               },
               {
                 "accountIds": [
@@ -293,7 +293,7 @@
           }
         },
         {
-          "title": "Logs da aplicação, com o identificador do gateway e o trace (D2.5)",
+          "title": "Logs da aplicação, com o identificador do gateway e o trace",
           "layout": {
             "column": 1,
             "row": 10,
