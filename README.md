@@ -53,6 +53,19 @@ São 57 recursos, um assunto por arquivo, em [`infra/`](infra/):
 
 As variáveis estão em `variables.tf`, todas com `description` e `type`, e com valor padrão as que têm um valor razoável para qualquer conta; os dois ARNs e os quatro valores do New Relic não têm, porque são da conta de quem aplica. O `terraform.tfvars.example` traz os seis. Os providers são fixados em versão exata, e o `.terraform.lock.hcl` versionado traz as somas de Linux, nas arquiteturas Intel e ARM, de macOS Intel e ARM e de Windows.
 
+## O desenho
+
+![Diagrama de implantação do cluster: a conta AWS, a VPC com as sub-redes públicas e privadas, o balanceador interno, o cluster EKS com os namespaces oficina, newrelic e kube-system, e o banco nas sub-redes privadas](docs/arquitetura/implantacao-kubernetes.svg)
+
+O desenho segue o diagrama de implantação do C4 Model. Os nós descem da conta AWS à VPC, às sub-redes, ao cluster e aos três namespaces, e cada caixa diz se é criada por este repositório ou de qual outro ela vem:
+- **daqui:**
+  - a rede, o balanceador interno e o cluster com o `metrics-server`;
+  - o namespace `oficina`, o segredo do JWT de funcionário e os parâmetros do contrato;
+  - a coleta do New Relic, o Secret `observabilidade`, o dashboard e os alertas;
+- **da aplicação:** a API REST, com o serviço de e-mail e a carga;
+- **do repositório do banco:** o banco, nas sub-redes privadas;
+- **do repositório da autenticação:** o API Gateway e o VPC Link.
+
 ## O contrato com os outros repositórios
 
 Os outros repositórios leem o que este cria por parâmetros do SSM, com o prefixo `/oficina/`, e nunca pelo estado do Terraform (ADR-030):
@@ -318,4 +331,4 @@ Os workflows leem oito segredos do repositório, em **Settings, Secrets and vari
 
 ## As APIs
 
-Este repositório não expõe API. As da aplicação estão documentadas no contrato OpenAPI, [`openapi.yaml`](https://github.com/paulo-juchimiuk/oficina-mecanica-api/blob/main/openapi.yaml), servido pelo Swagger da própria aplicação em `http://localhost:8080/swagger-ui.html` na execução local, e a forma de chamá-las está no README do [`oficina-mecanica-api`](https://github.com/paulo-juchimiuk/oficina-mecanica-api).
+Este repositório não expõe API. As da aplicação estão documentadas no contrato OpenAPI, [`openapi.yaml`](https://github.com/paulo-juchimiuk/oficina-mecanica-api/blob/main/openapi.yaml), servido pelo Swagger da própria aplicação em `http://localhost:8080/swagger-ui.html` na execução local, e a forma de chamá-las está no README do [`oficina-mecanica-api`](https://github.com/paulo-juchimiuk/oficina-mecanica-api). A collection do Postman, [`oficina-demo.postman_collection.json`](https://github.com/paulo-juchimiuk/oficina-mecanica-api/blob/main/docs/oficina-demo.postman_collection.json), percorre a solução pelo API Gateway, da autenticação do cliente pelo CPF até uma Ordem de Serviço entregue.
