@@ -233,11 +233,12 @@ TOKEN=$(curl -s -X POST "$URL/api/v1/auth/login" -H 'Content-Type: application/j
   -d '{"login":"admin","senha":"admin123"}' | sed -E 's/.*"token":"([^"]+)".*/\1/')
 OS=d0000000-0000-4000-8000-000000000001
 kubectl -n oficina scale deployment email --replicas=0
+kubectl -n oficina wait --for=delete pod -l app=email --timeout=60s
 curl -s -o /dev/null -w '%{http_code}\n' -X POST -H "Authorization: Bearer $TOKEN" "$URL/api/v1/ordens-servico/$OS/diagnostico/inicio"
 kubectl -n oficina scale deployment email --replicas=1
 ```
 
-A transição responde 500, porque a OS não muda de status sem o e-mail ao cliente (ADR-026). O incidente abre na política "Oficina" e o e-mail chega cerca de um minuto e meio depois do pedido que falhou; ele fecha sozinho cerca de seis minutos depois do último erro, 6m05s na medição, com um segundo e-mail.
+A transição responde 500, porque a OS não muda de status sem o e-mail ao cliente (ADR-026). O `wait` espera o Pod do e-mail sair: com ele ainda terminando, a conexão fica sem resposta, e o gateway corta o pedido em 30 segundos com 503. O incidente abre na política "Oficina" e o e-mail chega cerca de um minuto e meio depois do pedido que falhou; ele fecha sozinho cerca de seis minutos depois do último erro, 6m05s na medição, com um segundo e-mail.
 
 ## Como destruir
 
