@@ -17,3 +17,8 @@ output "namespace" {
   description = "Namespace onde a aplicacao e publicada"
   value       = kubernetes_namespace_v1.oficina.metadata[0].name
 }
+
+output "painel_do_new_relic" {
+  description = "Endereco do dashboard Oficina no New Relic, recriado a cada apply"
+  value       = newrelic_one_dashboard_json.oficina.permalink
+}

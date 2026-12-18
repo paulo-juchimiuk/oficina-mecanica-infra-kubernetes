@@ -1,17 +1,17 @@
 # oficina-mecanica-infra-kubernetes
 
-Infraestrutura da oficina mecânica na AWS: a rede, o cluster Kubernetes gerenciado (Amazon EKS) onde a aplicação roda e o balanceador interno que recebe o tráfego do API Gateway, provisionados por Terraform e publicados pelo GitHub Actions.
+Infraestrutura da oficina mecânica na AWS: a rede, o cluster Kubernetes gerenciado (Amazon EKS) onde a aplicação roda, o balanceador interno que recebe o tráfego do API Gateway e a observabilidade no New Relic, provisionados por Terraform e publicados pelo GitHub Actions.
 
 É um dos quatro repositórios da solução (ADR-030):
 
 | Repositório | O que contém |
 |---|---|
 | [`oficina-mecanica-api`](https://github.com/paulo-juchimiuk/oficina-mecanica-api) | a aplicação, os manifestos do Kubernetes, os RFCs e os ADRs |
-| **`oficina-mecanica-infra-kubernetes`** | **este: rede, cluster EKS e balanceador interno** |
+| **`oficina-mecanica-infra-kubernetes`** | **este: rede, cluster EKS, balanceador interno e observabilidade** |
 | [`oficina-mecanica-infra-banco`](https://github.com/paulo-juchimiuk/oficina-mecanica-infra-banco) | o banco de dados gerenciado (Amazon RDS for PostgreSQL) |
 | [`oficina-mecanica-autenticacao`](https://github.com/paulo-juchimiuk/oficina-mecanica-autenticacao) | a função de autenticação por CPF e o API Gateway |
 
-As decisões que este repositório materializa estão no [`docs/decisoes.md`](https://github.com/paulo-juchimiuk/oficina-mecanica-api/blob/main/docs/decisoes.md) da aplicação: ADR-030 (os quatro repositórios e o contrato entre eles), ADR-031 (o cluster e o banco), ADR-032 (a pipeline), ADR-036 (a borda) e ADR-037 (branches e ambientes).
+As decisões que este repositório materializa estão no [`docs/decisoes.md`](https://github.com/paulo-juchimiuk/oficina-mecanica-api/blob/main/docs/decisoes.md) da aplicação: ADR-030 (os quatro repositórios e o contrato entre eles), ADR-031 (o cluster e o banco), ADR-032 (a pipeline), ADR-036 (a borda), ADR-037 (branches e ambientes) e ADR-038 (a observabilidade).
 
 ## Tecnologias
 
@@ -20,7 +20,10 @@ As decisões que este repositório materializa estão no [`docs/decisoes.md`](ht
 | Terraform | 1.16.1 (piso 1.16 em `required_version`) | o provisionamento |
 | Provider `hashicorp/aws` | 6.72.0 | rede, IAM, EKS, balanceador, segredo e parâmetros |
 | Provider `hashicorp/kubernetes` | 3.5.0 | o namespace da aplicação dentro do cluster |
-| Providers `hashicorp/random` e `hashicorp/time` | 3.9.1 e 0.14.2 | o segredo gerado e a espera pela permissão no cluster |
+| Providers `hashicorp/random` e `hashicorp/time` | 3.9.1 e 0.14.2 | o segredo gerado e as esperas pela permissão no cluster e pela role do New Relic |
+| Provider `hashicorp/helm` | 3.3.0 | a instalação do chart do New Relic no cluster |
+| Provider `newrelic/newrelic` | 3.104.2 | o dashboard, os alertas e o vínculo com a AWS, como código |
+| New Relic | plano gratuito; chart `nri-bundle` 9.0.5 | a observabilidade: o cluster, a aplicação, a função e o banco (RFC-004) |
 | Amazon EKS | Kubernetes 1.35, suporte padrão | o cluster |
 | Amazon EC2 | 2 nós `t3.medium`, Amazon Linux 2023 | os nós do cluster |
 | Elastic Load Balancing | Application Load Balancer interno | a entrada do tráfego do API Gateway |
@@ -32,7 +35,7 @@ As decisões que este repositório materializa estão no [`docs/decisoes.md`](ht
 
 ## O que é criado
 
-São 43 recursos, um assunto por arquivo, em [`infra/`](infra/):
+São 57 recursos, um assunto por arquivo, em [`infra/`](infra/):
 
 | Arquivo | Recursos | O que é |
 |---|---|---|
@@ -46,8 +49,9 @@ São 43 recursos, um assunto por arquivo, em [`infra/`](infra/):
 | `balanceador.tf` | security group, 2 regras, balanceador, target group, listener, ligação ao Auto Scaling Group | O Application Load Balancer interno, que encaminha para a porta `30080` dos nós, e a regra que abre essa porta só para ele (ADR-036) |
 | `segredos.tf` | senha gerada, segredo, versão do segredo | O segredo de assinatura do JWT de funcionário, `oficina/aplicacao/jwt-segredo`, gerado na nuvem |
 | `contrato.tf` | 9 parâmetros do SSM | O que este repositório oferece aos outros três (tabela em "O contrato") |
+| `observabilidade.tf` | chart do New Relic, Secret, role e anexação, espera, vínculo e integrações da AWS, dashboard, política, 2 condições, destino, canal e workflow | A coleta do cluster, a chave de licença para a aplicação, a consulta à função e ao banco, o dashboard "Oficina" e os alertas por e-mail (seção "A observabilidade") |
 
-As variáveis estão em `variables.tf`, todas com `description` e `type`, e com valor padrão as que têm um valor razoável para qualquer conta; os dois ARNs não têm, porque são da conta de quem aplica. O `terraform.tfvars.example` traz os dois. Os providers são fixados em versão exata, e o `.terraform.lock.hcl` versionado traz as somas de Linux, nas arquiteturas Intel e ARM, de macOS Intel e ARM e de Windows.
+As variáveis estão em `variables.tf`, todas com `description` e `type`, e com valor padrão as que têm um valor razoável para qualquer conta; os dois ARNs e os quatro valores do New Relic não têm, porque são da conta de quem aplica. O `terraform.tfvars.example` traz os seis. Os providers são fixados em versão exata, e o `.terraform.lock.hcl` versionado traz as somas de Linux, nas arquiteturas Intel e ARM, de macOS Intel e ARM e de Windows.
 
 ## O contrato com os outros repositórios
 
@@ -83,12 +87,13 @@ Para derrubar, a ordem inversa: autenticação, banco e, por último, este.
 | `aws` CLI | 2.x, testado com 2.37.9 | é a credencial do Terraform e do `kubectl`, que pede o token do cluster com `aws eks get-token` |
 | Terraform | 1.16 ou superior | declarado em `required_version` |
 | `kubectl` | um minor de distância do servidor 1.35, testado com 1.35.9 | para conferir o cluster depois do `apply` |
+| Conta New Relic | plano gratuito, região US | o ID da conta, a User key, com que o Terraform cria o dashboard e os alertas, e a License key, com que a aplicação e o cluster enviam dados |
 
 **Custo:** cerca de US$ 0,22 por hora com este repositório de pé (plano de controle US$ 0,10, os dois nós cerca de US$ 0,08, o balanceador cerca de US$ 0,02, os IPs públicos e os discos completam). O ambiente é feito para subir e descer na mesma sessão de uso.
 
 ### Uma vez por conta, antes do primeiro `apply`
 
-Três coisas existem antes do primeiro `apply`, criadas uma vez e fora do Terraform, porque o próprio Terraform depende delas. Elas servem aos quatro repositórios.
+Quatro coisas existem antes do primeiro `apply`, criadas uma vez e fora do Terraform, porque o próprio Terraform depende delas. O bucket e a role servem aos quatro repositórios.
 
 1. **O bucket do estado**, com versionamento ligado. O nome é único no mundo, então leva o ID da conta. Cada repositório guarda o próprio estado nele, numa chave própria; a deste é `kubernetes/terraform.tfstate`.
 
@@ -145,6 +150,8 @@ Três coisas existem antes do primeiro `apply`, criadas uma vez e fora do Terraf
      --quota-code L-1216C47A --query Quota.Value
    ```
 
+4. **A conta New Relic**, no plano gratuito e na região US, com três valores, que vão para o `terraform.tfvars` e para os segredos da pipeline. As duas chaves ficam na tela de chaves, em `https://one.newrelic.com/api-keys`, que o menu do usuário abre em **API keys**: a **License key** é a do tipo **Ingest - License**, que a conta já traz, e é com ela que a aplicação e o cluster enviam dados; a **User key** se cria ali, em **Create a key**, com o tipo **User**, e é com ela que o Terraform cria o dashboard, os alertas e o vínculo com a AWS. O **ID da conta** está em **Administration > Access management > Accounts**, pelo mesmo menu.
+
 ## Como aplicar pelo terminal
 
 ```bash
@@ -156,7 +163,7 @@ terraform -chdir=infra plan -out=plano.tfplan
 terraform -chdir=infra apply plano.tfplan
 ```
 
-No `backend.hcl` vai o nome do bucket do estado; no `terraform.tfvars`, o ARN do usuário de quem aplica e o da role da pipeline. O `plan` mostra 43 recursos a criar. **O `apply` levou 12m52s na medição**, quase todo esperando a AWS: o cluster levou 8m40s e o node group 3m0s. Ele termina com as saídas na tela. O mesmo `apply`, sobre o mesmo estado, roda pela pipeline, pelo botão do workflow "Infraestrutura"; os dois caminhos usam a trava do estado, então nunca rodam ao mesmo tempo.
+No `backend.hcl` vai o nome do bucket do estado; no `terraform.tfvars`, o ARN do usuário de quem aplica, o da role da pipeline, o ID da conta New Relic, as duas chaves dela e o e-mail que recebe os alertas. O `plan` mostra 57 recursos a criar. **O `apply` levou 14m25s na medição**, quase todo esperando a AWS: o cluster levou 11m14s, o node group 2m9s e o chart do New Relic 30s. Ele termina com as saídas na tela. O mesmo `apply`, sobre o mesmo estado, roda pela pipeline, pelo botão do workflow "Infraestrutura"; os dois caminhos usam a trava do estado, então nunca rodam ao mesmo tempo.
 
 Todos os comandos deste README rodam da raiz do repositório; por isso o Terraform é chamado com `-chdir=infra`.
 
@@ -171,7 +178,7 @@ aws ssm get-parameters-by-path --path /oficina/ --recursive --query 'Parameters[
 terraform -chdir=infra output
 ```
 
-Dois nós `Ready`, os Pods de `kube-system` todos `Running` (entre eles o `metrics-server`), o namespace `oficina` criado e os nove parâmetros do contrato. O `update-kubeconfig` acrescenta o cluster ao `~/.kube/config` e o torna o contexto corrente; quem usa o `kubectl` com outros clusters volta para o seu com `kubectl config use-context <nome>`.
+Dois nós `Ready`, os Pods de `kube-system` todos `Running` (entre eles o `metrics-server`), o namespace `oficina` criado e os nove parâmetros do contrato. A observabilidade se confere na seção "A observabilidade". O `update-kubeconfig` acrescenta o cluster ao `~/.kube/config` e o torna o contexto corrente; quem usa o `kubectl` com outros clusters volta para o seu com `kubectl config use-context <nome>`.
 
 O balanceador só marca os nós como saudáveis depois que a aplicação é publicada, porque a sonda dele é a de prontidão da aplicação. Com ela publicada:
 
@@ -183,6 +190,55 @@ aws elbv2 describe-target-health \
 
 devolve `healthy` para os dois nós.
 
+## A observabilidade
+
+A ferramenta é o New Relic, no plano gratuito (RFC-004 e ADR-038). Este repositório cria tudo o que fica fora da aplicação:
+
+- **A coleta do cluster**, pelo chart `nri-bundle` no namespace `newrelic`: um Pod por nó lendo o kubelet, e o kube-state-metrics. Deles saem a CPU, a memória e a prontidão de cada Pod e de cada nó.
+- **O Secret `observabilidade`**, no namespace `oficina`, com a License key, que o Deployment da aplicação lê para ligar o agente Java.
+- **A consulta à AWS**, a cada 5 minutos, da função de autenticação e do banco, pela role `NewRelicInfrastructure-Integrations`, só de leitura, que confia só na conta AWS do New Relic e exige como external ID o número da conta New Relic.
+- **O dashboard "Oficina"**, em [`infra/dashboards/oficina.json.tftpl`](infra/dashboards/oficina.json.tftpl), com o que o enunciado pede monitorar e expor:
+
+| Painel | Item do enunciado | De onde vem |
+|---|---|---|
+| Latência das APIs, p95 e p99 por rota | Latência das APIs | as transações da aplicação, menos as sondas de saúde |
+| CPU por Pod, memória por Pod, e CPU e memória por nó | Consumo de recursos do Kubernetes | a coleta do cluster, contra os `requests` e o alocável de cada nó |
+| Disponibilidade e Pods prontos | Healthchecks e uptime | o percentual de respostas 200 das sondas de saúde, e a prontidão dos Pods do namespace `oficina` |
+| Logs da aplicação | Logs estruturados, com correlação entre requisições | os logs em JSON que o agente encaminha, com o `requisicao_id` e o `trace.id` |
+| Volume diário de ordens de serviço abertas | Volume diário de ordens de serviço | as criações de OS respondidas com 201, por dia do calendário de Brasília, nos últimos 7 dias |
+| Tempo médio por OS em cada status | Tempo médio de execução por status | o evento `TransicaoDeStatus` da aplicação: Diagnóstico é o tempo em `EM_DIAGNOSTICO`, Execução o tempo em `EM_EXECUCAO` e Finalização o tempo entre `FINALIZADA` e `ENTREGUE`, em média por OS (ADR-008) |
+| Erros e falhas nas integrações | Erros e falhas nas integrações | os erros 5xx da aplicação pela classe da exceção, que separa o banco do e-mail, e os erros das duas funções da autenticação como a AWS os conta, a invocação que termina em exceção ou em tempo esgotado. A falha que a função de autenticação trata, como o banco fora, responde 500 com `ERRO_INTERNO` e fica no log dela, no CloudWatch (ADR-038) |
+
+- **A política de alertas "Oficina"**, com duas condições, e o e-mail de cada incidente:
+  - **Falha no processamento de ordem de serviço:** qualquer resposta 5xx numa rota de ordem de serviço ou do cliente. Erro do cliente, de 400 a 499, não conta. O incidente fecha sozinho quando o sinal expira, depois de cinco minutos sem erro novo.
+  - **Aplicação sem sinal:** nenhuma transação da aplicação, nem das sondas, por três minutos.
+
+O gateway fica fora da consulta, porque ela não cobre o tipo HTTP API: as métricas e o log de acesso dele ficam no CloudWatch, e o log de acesso traz o mesmo identificador que a aplicação grava como `requisicao_id`.
+
+**Como conferir, com a aplicação publicada:**
+
+```bash
+kubectl -n newrelic get pods
+kubectl -n oficina get secret observabilidade
+terraform -chdir=infra output painel_do_new_relic
+```
+
+Os Pods do `newrelic` todos `Running`; o cluster `oficina` aparece na tela de Kubernetes do New Relic, a aplicação `oficina-mecanica-api` no APM, e a última saída é o endereço do dashboard.
+
+**O alerta disparando de verdade**, pelo gateway, com o usuário administrativo e a OS 1 da carga de demonstração, que está recebida:
+
+```bash
+URL=$(aws ssm get-parameter --name /oficina/gateway/url --query Parameter.Value --output text)
+TOKEN=$(curl -s -X POST "$URL/api/v1/auth/login" -H 'Content-Type: application/json' \
+  -d '{"login":"admin","senha":"admin123"}' | sed -E 's/.*"token":"([^"]+)".*/\1/')
+OS=d0000000-0000-4000-8000-000000000001
+kubectl -n oficina scale deployment email --replicas=0
+curl -s -o /dev/null -w '%{http_code}\n' -X POST -H "Authorization: Bearer $TOKEN" "$URL/api/v1/ordens-servico/$OS/diagnostico/inicio"
+kubectl -n oficina scale deployment email --replicas=1
+```
+
+A transição responde 500, porque a OS não muda de status sem o e-mail ao cliente (ADR-026). O incidente abre na política "Oficina" e o e-mail chega cerca de um minuto e meio depois do pedido que falhou; ele fecha sozinho cerca de seis minutos depois do último erro, 6m05s na medição, com um segundo e-mail.
+
 ## Como destruir
 
 Antes, a autenticação e o banco, que dependem desta rede.
@@ -192,7 +248,7 @@ terraform -chdir=infra plan -destroy -out=destruicao.tfplan
 terraform -chdir=infra apply destruicao.tfplan
 ```
 
-A destruição apaga tudo o que este repositório criou. **Ela levou 11m29s na medição**, dos quais 8m17s esperando a AWS drenar e remover os nós. A mesma destruição roda pelo botão do workflow "Infraestrutura".
+A destruição apaga tudo o que este repositório criou. **Ela levou 10m39s na medição**, dos quais 8m17s esperando a AWS drenar e remover os nós. A mesma destruição roda pelo botão do workflow "Infraestrutura".
 
 **Conferência de que nada ficou cobrando**, depois de derrubar os três repositórios de infraestrutura. Cada linha devolve uma lista vazia; a VPC padrão da conta e os recursos dela não aparecem nessas consultas:
 
@@ -208,18 +264,18 @@ aws ec2 describe-vpcs --query 'Vpcs[?IsDefault==`false`].VpcId'
 aws rds describe-db-instances --query 'DBInstances[].DBInstanceIdentifier'
 aws secretsmanager list-secrets --include-planned-deletion --query 'SecretList[].Name'
 aws ssm get-parameters-by-path --path /oficina/ --recursive --query 'Parameters[].Name'
-aws iam list-roles --query "Roles[?starts_with(RoleName, 'oficina-')].RoleName"
+aws iam list-roles --query "Roles[?starts_with(RoleName, 'oficina-') || RoleName == 'NewRelicInfrastructure-Integrations'].RoleName"
 ```
 
-A última lista pode trazer a role da pipeline, que é permanente e não é criada aqui; qualquer outra `oficina-*` é resto.
+A última lista pode trazer a role da pipeline, que é permanente e não é criada aqui; qualquer outra é resto. No New Relic, o dashboard, a política de alertas e o vínculo com a AWS saem com a destruição; os dados recebidos ficam, pelo tempo de retenção do plano.
 
 **Quando a destruição não resolve:**
 
 - **A rede não sai** (`DependencyViolation` na VPC ou numa sub-rede): sobrou interface de rede, balanceador ou security group. A quinta consulta, filtrada por `Name=vpc-id,Values=<vpc>`, mostra o que prende; uma interface `available` se apaga com `aws ec2 delete-network-interface`, e uma `in-use` pertence a um recurso que ainda existe, quase sempre de um repositório derrubado fora da ordem.
-- **O Terraform não alcança o cluster** (cluster apagado por fora, ou access entry removida): o estado guarda o namespace, que só se apaga pela API do cluster. A saída é tirá-lo do estado e destruir o resto:
+- **O Terraform não alcança o cluster** (cluster apagado por fora, ou access entry removida): o estado guarda o namespace, o Secret `observabilidade` e o chart do New Relic, que só se apagam pela API do cluster e morrem com ele. A saída é tirá-los do estado e destruir o resto:
 
   ```bash
-  terraform -chdir=infra state rm kubernetes_namespace_v1.oficina
+  terraform -chdir=infra state rm kubernetes_namespace_v1.oficina kubernetes_secret_v1.observabilidade helm_release.new_relic
   terraform -chdir=infra plan -destroy -out=destruicao.tfplan
   terraform -chdir=infra apply destruicao.tfplan
   ```
@@ -233,7 +289,7 @@ Dois workflows do GitHub Actions, os dois em runner hospedado pelo GitHub (`ubun
 
 As duas branches, `homologacao` e `main`, só recebem mudança por pull request, e cada uma publica no ambiente do GitHub de mesmo papel, `homologacao` e `producao`; os dois apontam para o mesmo ambiente na AWS (ADR-037). Os dois workflows dividem a fila `infra`, então dois `apply` deste repositório nunca rodam juntos.
 
-Os workflows leem quatro segredos do repositório, em **Settings, Secrets and variables, Actions**: `AWS_ROLE_ARN`, o ARN da role; `TF_STATE_BUCKET`, o nome do bucket do estado; e `TF_VAR_ARN_DO_ADMINISTRADOR` e `TF_VAR_ARN_DA_PIPELINE`, os dois ARNs que o Terraform recebe como administradores do cluster.
+Os workflows leem oito segredos do repositório, em **Settings, Secrets and variables, Actions**: `AWS_ROLE_ARN`, o ARN da role; `TF_STATE_BUCKET`, o nome do bucket do estado; `TF_VAR_ARN_DO_ADMINISTRADOR` e `TF_VAR_ARN_DA_PIPELINE`, os dois ARNs que o Terraform recebe como administradores do cluster; `NEW_RELIC_ACCOUNT_ID`, `NEW_RELIC_API_KEY` e `NEW_RELIC_LICENSE_KEY`, o ID da conta New Relic, a User key e a License key; e `TF_VAR_EMAIL_DOS_ALERTAS`, o e-mail que recebe os alertas.
 
 **Deploy ativo:** o ambiente é efêmero, criado e destruído a cada sessão de uso, então não há endereço permanente a apontar. A evidência de cada publicação é a execução dela na aba **Actions** deste repositório.
 
@@ -254,6 +310,10 @@ Os workflows leem quatro segredos do repositório, em **Settings, Secrets and va
 **O balanceador nasce aqui, e não no cluster.** Ele é criado pelo Terraform, com o target group ligado ao Auto Scaling Group do node group, e não por um controlador dentro do cluster, cujo balanceador ficaria fora do estado e sobreviveria ao `destroy` (ADR-036). O security group dele tem a saída declarada só para a porta `30080` dos nós, porque o Terraform remove a regra de saída padrão; a entrada é acrescentada pelo repositório da autenticação, a partir do VPC Link do API Gateway.
 
 **O segredo do JWT de funcionário é gerado aqui.** O valor do `docker-compose.yml` da aplicação é público e serve só ao ambiente local; na nuvem, o segredo é gerado pelo Terraform, guardado no Secrets Manager e entregue à aplicação pela publicação dela. O nome é fixo e a janela de recuperação é zero, porque um segredo apagado com a janela padrão fica 30 dias agendado para exclusão e bloqueia o nome no `apply` seguinte.
+
+**O Helm entra só para o chart do New Relic.** O `helm_release` é o caminho de instalação que o fornecedor suporta; o manifesto que o `helm template` produz é o que a documentação dele chama de não suportado. A aplicação continua em manifestos YAML aplicados com `kubectl`, no repositório dela (ADR-032). Do chart, ficam só a coleta do kubelet e o kube-state-metrics; o injetor de metadados, ligado por padrão no chart, sai, e o coletor do plano de controle também, porque só agenda em nós de plano de controle, e o do EKS é da AWS.
+
+**O painel e os alertas vivem no estado do cluster.** Eles nascem com o `apply` e saem com o `destroy`, como o resto do ambiente. As duas condições saem antes dos nós, então descer o ambiente não abre incidente de perda de sinal; e a perda de sinal só começa a contar depois do primeiro dado, então subir o cluster antes da aplicação também não abre.
 
 ## As APIs
 
