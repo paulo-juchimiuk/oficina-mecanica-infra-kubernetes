@@ -305,7 +305,7 @@ As duas branches, `homologacao` e `main`, só recebem mudança por pull request,
 
 Os workflows leem oito segredos do repositório, em **Settings, Secrets and variables, Actions**: `AWS_ROLE_ARN`, o ARN da role; `TF_STATE_BUCKET`, o nome do bucket do estado; `TF_VAR_ARN_DO_ADMINISTRADOR` e `TF_VAR_ARN_DA_PIPELINE`, os dois ARNs que o Terraform recebe como administradores do cluster; `NEW_RELIC_ACCOUNT_ID`, `NEW_RELIC_API_KEY` e `NEW_RELIC_LICENSE_KEY`, o ID da conta New Relic, a User key e a License key; e `TF_VAR_EMAIL_DOS_ALERTAS`, o e-mail que recebe os alertas.
 
-**Deploy ativo:** o ambiente é efêmero, criado e destruído a cada sessão de uso, então não há endereço permanente a apontar. A evidência de cada publicação é a execução dela na aba **Actions** deste repositório.
+**Deploy ativo:** o ambiente é efêmero, criado e destruído a cada sessão de uso, então não há endereço permanente a apontar. A evidência de cada publicação é a execução dela na aba **Actions** deste repositório. Um merge com o ambiente derrubado termina verde com a publicação pulada, então a execução mais recente pode não ser uma publicação. A última que publicou, com o ambiente de pé, é a [CI #19](https://github.com/paulo-juchimiuk/oficina-mecanica-infra-kubernetes/actions/runs/50301974392), de 18/12/2026.
 
 ## As decisões deste repositório
 
